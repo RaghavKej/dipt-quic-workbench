@@ -1,0 +1,66 @@
+--- Params ---
+* Quinn seed: 0
+* Network seed: 42
+* Network graph path: test-data/earth-moon-fec/topology-2pct-loss.json
+* Network events path: <none>
+* Traffic patterns path: test-data/earth-moon-fec/fec-k32-r4-d1.traffic.json
+--- Network ---
+* Initial link statuses (derived from events):
+  * Spacecraft->Ground: UP
+  * Ground->Spacecraft: UP
+* Initial node statuses (derived from events):
+  * Spacecraft: UP
+  * Ground: UP
+* Running connectivity check for the following node pairs (derived from the traffic file):
+  * Spacecraft (192.168.40.1) <-> Ground (192.168.40.2) ... passed (packets arrived after 1300 ms and 1300 ms)
+--- FEC transfer ---
+0.00s WARN no more network events left to process. Did the simulation keep running indefinitely?
+0.00s CONNECT (FEC transfer)
+2.60s CONNECTED
+3.91s WARN Spacecraft packet lost (#22)!
+3.95s WARN Spacecraft packet lost (#64)!
+3.96s WARN Spacecraft packet lost (#80)!
+4.16s WARN Spacecraft packet lost (#284)!
+4.33s WARN Spacecraft packet lost (#446)!
+4.36s WARN Spacecraft packet lost (#470)!
+4.48s WARN Spacecraft packet lost (#592)!
+4.72s WARN Spacecraft packet lost (#830)!
+4.72s WARN Spacecraft packet lost (#834)!
+4.80s WARN Spacecraft packet lost (#910)!
+4.81s WARN Spacecraft packet lost (#927)!
+4.84s WARN Spacecraft packet lost (#964)!
+4.91s WARN Spacecraft packet lost (#1026)!
+6.22s FEC transfer started (bytes = 1048576, k = 32, r = 4, interleave depth = 1, symbol size = 1152, blocks = 29, 1014 datagrams already buffered)
+6.22s FEC transfer complete: all 29 blocks recovered and verified
+6.22s   datagrams received: 1014 (899 source, 115 repair, 103 duplicate or late, 0 malformed)
+6.22s   blocks: 19 intact, 10 recovered by FEC, 0 needed retransmission (0 symbols requested, 0 received over the stream)
+6.22s FEC_RESULT completion_time_s=6.220 transfer_time_s=6.220 mean_delivery_time_s=6.220 blocks=29 fec_blocks=10 retransmitted_blocks=0 symbols_requested=0 datagrams_received=1014
+--- Replay log ---
+* Replay log available at replay-log.json
+--- Node stats ---
+* Ground (quic client)
+  * Sent packets: 90 (9960 bytes)
+    | 0 packets duplicated (0 bytes)
+    | 0 packets marked with the CE ECN codepoint (0 bytes)
+    | 0 packets dropped (0 bytes)
+  * Received packets: 1020 (1239166 bytes)
+    | 0 packets received out of order (0 bytes)
+* Spacecraft (quic server)
+  * Sent packets: 1022 (1239302 bytes)
+    | 0 packets duplicated (0 bytes)
+    | 0 packets marked with the CE ECN codepoint (0 bytes)
+    | 13 packets dropped (15857 bytes). Caused by:
+      | TTL reached 0 (0 packets, 0 bytes)
+      | randomly dropped (13 packets, 15857 bytes)
+  * Received packets: 90 (9960 bytes)
+    | 0 packets received out of order (0 bytes)
+--- Max buffer usage per node ---
+* Spacecraft: 15847 bytes (0 packets dropped due to buffer being full)
+* Ground: 0 bytes (0 packets dropped due to buffer being full)
+--- Link stats ---
+* Ground->Spacecraft:
+|-> Lost in transit 0 packets (0 bytes)
+|-> Max used bandwidth (bps): 57520 (0.58% of the link's bandwidth)
+* Spacecraft->Ground:
+|-> Lost in transit 0 packets (0 bytes)
+|-> Max used bandwidth (bps): 9729848 (97.30% of the link's bandwidth)

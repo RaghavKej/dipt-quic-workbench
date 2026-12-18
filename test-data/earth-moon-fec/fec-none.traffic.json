@@ -4,7 +4,7 @@
       "type": "quic_fec_transfer",
       "client": "192.168.40.2:8080",
       "server": "192.168.40.1:8080",
-      "file_size_bytes": 10485760,
+      "file_size_bytes": 1048576,
       "fec": {
         "codec": "reed_solomon",
         "k": 32,

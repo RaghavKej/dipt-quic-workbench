@@ -1,0 +1,53 @@
+--- Params ---
+* Quinn seed: 0
+* Network seed: 42
+* Network graph path: test-data/earth-moon-fec/topology-lossless.json
+* Network events path: test-data/earth-moon-fec/events-outage-2s.json
+* Traffic patterns path: test-data/earth-moon-fec/fec-4mib-k32-r4-d1.traffic.json
+--- Network ---
+* Initial link statuses (derived from events):
+  * Spacecraft->Ground: UP
+  * Ground->Spacecraft: UP
+* Initial node statuses (derived from events):
+  * Spacecraft: UP
+  * Ground: UP
+* Running connectivity check for the following node pairs (derived from the traffic file):
+  * Spacecraft (192.168.40.1) <-> Ground (192.168.40.2) ... passed (packets arrived after 1300 ms and 1300 ms)
+--- FEC transfer ---
+0.00s CONNECT (FEC transfer)
+2.60s CONNECTED
+6.00s WARN no more network events left to process. Did the simulation keep running indefinitely?
+7.81s FEC transfer started (bytes = 4194304, k = 32, r = 4, interleave depth = 1, symbol size = 1152, blocks = 114, 505 datagrams already buffered)
+9.39s NACK (59 blocks incomplete, 1874 symbols requested)
+13.85s FEC transfer complete: all 114 blocks recovered and verified
+13.85s   datagrams received: 1987 (1763 source, 224 repair, 220 duplicate or late, 0 malformed)
+13.85s   blocks: 55 intact, 0 recovered by FEC, 59 needed retransmission (1874 symbols requested, 1874 received over the stream)
+13.85s FEC_RESULT completion_time_s=13.854 transfer_time_s=13.854 mean_delivery_time_s=13.383 blocks=114 fec_blocks=0 retransmitted_blocks=59 symbols_requested=1874 datagrams_received=1987
+--- Replay log ---
+* Replay log available at replay-log.json
+--- Node stats ---
+* Ground (quic client)
+  * Sent packets: 333 (28937 bytes)
+    | 0 packets duplicated (0 bytes)
+    | 0 packets marked with the CE ECN codepoint (0 bytes)
+    | 0 packets dropped (0 bytes)
+  * Received packets: 3856 (4711835 bytes)
+    | 0 packets received out of order (0 bytes)
+* Spacecraft (quic server)
+  * Sent packets: 3957 (4832922 bytes)
+    | 0 packets duplicated (0 bytes)
+    | 0 packets marked with the CE ECN codepoint (0 bytes)
+    | 2011 packets dropped (2453396 bytes). Caused by:
+      | buffer got cleared before the packet was sent (2011 packets, 2453396 bytes)
+  * Received packets: 332 (28865 bytes)
+    | 0 packets received out of order (0 bytes)
+--- Max buffer usage per node ---
+* Spacecraft: 2453396 bytes (0 packets dropped due to buffer being full)
+* Ground: 1888 bytes (0 packets dropped due to buffer being full)
+--- Link stats ---
+* Ground->Spacecraft:
+|-> Lost in transit 0 packets (0 bytes)
+|-> Max used bandwidth (bps): 78472 (0.78% of the link's bandwidth)
+* Spacecraft->Ground:
+|-> Lost in transit 100 packets (121016 bytes)
+|-> Max used bandwidth (bps): 9843648 (98.44% of the link's bandwidth)
