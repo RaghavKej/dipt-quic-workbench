@@ -138,8 +138,17 @@ async fn serve_connection(
     };
     tx.write_all(&header.encode()).await?;
 
+    let empty_queue_space = conn.datagram_send_buffer_space();
+
     if !send_symbols(conn, &layout, fec).await? {
         return Ok(()); // connection lost, nothing else to do
+    }
+    // wait until symbols have left the queue
+    while conn.datagram_send_buffer_space() < empty_queue_space {
+        if conn.close_reason().is_some() {
+            return Ok(()); // client has the full file
+        }
+        async_rt::time::sleep(Duration::from_millis(10)).await;
     }
     tx.write_all(&[TAG_END_OF_SEND]).await?;
 
