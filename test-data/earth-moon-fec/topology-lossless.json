@@ -15,7 +15,7 @@
         }
       ],
       "quic": {
-        "initial_rtt_ms": 3000,
+        "initial_rtt_ms": 2600,
         "maximum_idle_timeout_ms": 600000,
         "packet_threshold": 4294967295,
         "mtu_discovery": false,
@@ -44,7 +44,7 @@
         }
       ],
       "quic": {
-        "initial_rtt_ms": 3000,
+        "initial_rtt_ms": 2600,
         "maximum_idle_timeout_ms": 600000,
         "packet_threshold": 4294967295,
         "mtu_discovery": false,

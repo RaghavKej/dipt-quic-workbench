@@ -31,10 +31,12 @@ use in_memory_network::async_rt::time::Instant;
 use parking_lot::Mutex;
 use quinn::{Connection, Endpoint, RecvStream, SendDatagramError, SendStream};
 use quinn_proto::{ConnectionError, VarInt};
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
+
+const MAX_EARLY_DATAGRAM_BYTES: usize = 64 * 1024 * 1024;
 
 fn source_symbol(layout: &Layout, block: u32, index: usize) -> Vec<u8> {
     let range = layout.symbol_range(block, index);
@@ -125,6 +127,7 @@ async fn serve_connection(
         k: fec.k,
         r: fec.r,
     };
+    layout.validate().map_err(anyhow::Error::msg)?;
     let header = TransferHeader {
         total_len: file_size_bytes,
         symbol_size: symbol_size as u32,
@@ -166,19 +169,21 @@ async fn send_symbols(conn: &Connection, layout: &Layout, fec: &FecConfig) -> an
         // Source symbols are generated and repair symbols encoded the first time a block is
         // touched, and dropped after its last symbol was sent, so only about `depth` blocks are
         // in memory at any time
-        let entry = live.entry(block).or_insert_with(|| {
-            let k = layout.block_k(block);
-            let mut symbols: Vec<Vec<u8>> =
-                (0..k).map(|i| source_symbol(layout, block, i)).collect();
-            let refs: Vec<&[u8]> = symbols.iter().map(|s| s.as_slice()).collect();
-            let repair = codec.encode(&refs, layout.r);
-            symbols.extend(repair);
-            LiveBlock {
-                remaining: symbols.len(),
-                symbols,
+        let entry = match live.entry(block) {
+            Entry::Occupied(occupied) => occupied.into_mut(),
+            Entry::Vacant(vacant) => {
+                let k = layout.block_k(block);
+                let mut symbols: Vec<Vec<u8>> =
+                    (0..k).map(|i| source_symbol(layout, block, i)).collect();
+                let refs: Vec<&[u8]> = symbols.iter().map(|s| s.as_slice()).collect();
+                let repair = codec.encode(&refs, layout.r).map_err(anyhow::Error::msg)?;
+                symbols.extend(repair);
+                vacant.insert(LiveBlock {
+                    remaining: symbols.len(),
+                    symbols,
+                })
             }
-        });
-
+        };
         let header = SymbolHeader {
             block,
             index,
@@ -528,6 +533,7 @@ pub async fn run_traffic_pattern(
     // them regardless, or Quinn's bounded receive buffer would silently discard the oldest ones.
     let mut receiver: Option<Receiver> = None;
     let mut early_datagrams: Vec<Bytes> = Vec::new();
+    let mut early_datagram_bytes = 0usize;
 
     let idle = Duration::from_millis(traffic.fec.nack_idle_ms);
     let mut events_open = true;
@@ -566,11 +572,20 @@ pub async fn run_traffic_pattern(
                 last_datagram_at = Instant::now();
                 match receiver.as_mut() {
                     Some(receiver) => receiver.on_datagram(&data)?,
-                    None => early_datagrams.push(data),
+                    None => {
+                        early_datagram_bytes += data.len();
+                        if early_datagram_bytes > MAX_EARLY_DATAGRAM_BYTES {
+                            bail!("too many datagrams arrived before the transfer header");
+                        }
+                        early_datagrams.push(data);
+                    }
                 }
             }
             ev = event => match ev {
                 Some(StreamEvent::Header(header)) => {
+                    if header.depth == 0 {
+                        bail!("server announced a zero interleaving depth");
+                    }
                     let layout = Layout {
                         total_len: header.total_len,
                         symbol_size: header.symbol_size as usize,
@@ -582,6 +597,7 @@ pub async fn run_traffic_pattern(
                     if layout.symbol_size == 0 {
                         bail!("server announced a zero symbol size");
                     }
+                    layout.validate().map_err(anyhow::Error::msg)?;
                     log(format!(
                         "FEC transfer started (bytes = {}, k = {}, r = {}, interleave depth = {}, symbol size = {}, blocks = {}, {} datagrams already buffered)",
                         layout.total_len,
@@ -604,7 +620,12 @@ pub async fn run_traffic_pattern(
                         receiver.on_resend(block, index, &payload)?;
                     }
                 }
-                None => events_open = false,
+                None => {
+                    if receiver.as_ref().is_none_or(|r| r.remaining > 0) {
+                        bail!("control stream closed before the transfer completed");
+                    }
+                    events_open = false;
+                }
             },
             _ = nack_timer => {
                 let receiver = receiver.as_mut().expect("end of send implies the header arrived");
@@ -677,7 +698,7 @@ mod tests {
                 .map(|i| source_symbol(layout, block, i))
                 .collect();
             let refs: Vec<&[u8]> = symbols.iter().map(|s| s.as_slice()).collect();
-            let repair = codec.encode(&refs, layout.r);
+            let repair = codec.encode(&refs, layout.r).unwrap();
             symbols.extend(repair);
             per_block.insert(block, symbols);
         }
@@ -839,5 +860,42 @@ mod tests {
         let l = layout(0, 4, 1);
         let rx = Receiver::new(l, CodecKind::ReedSolomon.build());
         assert_eq!(rx.remaining, 0);
+    }
+
+    #[test]
+    fn partial_last_symbol_and_block_are_handled() {
+        // 5000 bytes = 79 symbols of 64 bytes (the last holds only 8 bytes) = 10 blocks,
+        // the last one with 7 source symbols
+        let l = layout(5_000, 8, 2);
+        assert_eq!(l.total_source_symbols(), 79);
+        assert_eq!(l.block_count(), 10);
+        assert_eq!(l.block_k(9), 7);
+
+        let all = datagrams(&l, CodecKind::ReedSolomon, 3);
+        let mut rx = Receiver::new(l, CodecKind::ReedSolomon.build());
+        for (_, index, d) in &all {
+            if *index >= 2 {
+                rx.on_datagram(d).unwrap();
+            }
+        }
+        assert_eq!(rx.remaining, 0);
+        assert_eq!(rx.stats.blocks_recovered_by_fec, 10);
+    }
+
+    #[test]
+    fn without_repair_symbols_every_loss_goes_through_the_nack() {
+        let l = layout(64 * 8 * 3, 8, 0); // 3 blocks, no repair symbols
+        let all = datagrams(&l, CodecKind::ReedSolomon, 1);
+        let mut rx = Receiver::new(l, CodecKind::ReedSolomon.build());
+        for (_, index, d) in &all {
+            if *index != 3 {
+                rx.on_datagram(d).unwrap();
+            }
+        }
+        assert_eq!(rx.remaining, 3);
+        serve_nack(&mut rx, &l);
+        assert_eq!(rx.remaining, 0);
+        assert_eq!(rx.stats.symbols_requested, 3);
+        assert_eq!(rx.stats.blocks_needing_retransmission, 3);
     }
 }

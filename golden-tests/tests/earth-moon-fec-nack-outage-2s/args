@@ -1,0 +1,4 @@
+simulate
+--network-graph test-data/earth-moon-fec/topology-lossless.json
+--network-events test-data/earth-moon-fec/events-outage-2s.json
+--traffic test-data/earth-moon-fec/fec-k32-r4-d1.traffic.json

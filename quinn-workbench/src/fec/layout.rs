@@ -33,6 +33,16 @@ impl Layout {
         let end = (start + self.symbol_size as u64).min(self.total_len);
         start..end
     }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let blocks = self.total_source_symbols().div_ceil(self.k as u64);
+        if blocks > u32::MAX as u64 {
+            return Err(format!(
+                "file too large: {blocks} blocks do not fit in 32 bits; increase k or symbol_size"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// The order in which `(block, symbol index)` pairs are put on the wire.
@@ -47,7 +57,7 @@ pub fn transmission_order(layout: &Layout, depth: usize) -> impl Iterator<Item =
     let blocks = layout.block_count();
     let group_starts = (0..blocks).step_by(depth);
     group_starts.flat_map(move |first| {
-        let last = (first + depth as u32).min(blocks);
+        let last = first.saturating_add(depth as u32).min(blocks);
         let width = layout.k + layout.r;
         (0..width).flat_map(move |idx| {
             (first..last).filter_map(move |block| {
@@ -130,5 +140,12 @@ mod tests {
         let l = layout(0, 1000, 4, 2);
         assert_eq!(l.block_count(), 0);
         assert_eq!(transmission_order(&l, 3).count(), 0);
+    }
+
+    #[test]
+    fn validate_rejects_too_many_blocks() {
+        let too_big = layout(u32::MAX as u64 + 1, 1, 1, 0);
+        assert!(too_big.validate().is_err());
+        assert!(layout(10_500, 1000, 4, 2).validate().is_ok());
     }
 }

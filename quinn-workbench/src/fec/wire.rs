@@ -41,7 +41,7 @@ impl SymbolHeader {
             k: u16::from_le_bytes(buf[6..8].try_into().unwrap()),
             r: u16::from_le_bytes(buf[8..10].try_into().unwrap()),
         };
-        if header.index >= header.k + header.r {
+        if u32::from(header.index) >= u32::from(header.k) + u32::from(header.r) {
             bail!("symbol index {} out of range", header.index);
         }
         Ok((header, &buf[Self::LEN..]))
@@ -163,5 +163,19 @@ mod tests {
             TransferHeader::decode(&bytes.try_into().unwrap()).unwrap(),
             h
         );
+    }
+
+    #[test]
+    fn symbol_header_accepts_maximum_u16_index() {
+        let header = SymbolHeader {
+            block: 0,
+            index: u16::MAX,
+            k: u16::MAX,
+            r: 1,
+        };
+        let mut buf = Vec::new();
+        header.encode_into(&mut buf);
+        let (decoded, _) = SymbolHeader::decode(&buf).unwrap();
+        assert_eq!(decoded, header);
     }
 }

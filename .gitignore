@@ -4,3 +4,5 @@
 *.qlog
 *.key
 replay-log.json
+*.csv
+results/

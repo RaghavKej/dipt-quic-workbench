@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn test_deserialize_addr_wrong_type() {
         let udp = r#"{"start_at_ms": 1000, "client": "127.0.0.1", "server": 42 }"#;
-        let err = serde_json::from_str::<UdpOneDirectionTraffic>(&udp)
+        let err = serde_json::from_str::<UdpOneDirectionTraffic>(udp)
             .err()
             .unwrap();
         assert!(
@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn test_deserialize_ip_only() {
         let udp = r#"{"start_at_ms": 1000, "client": "127.0.0.1", "server": "127.0.0.2" }"#;
-        let udp: UdpOneDirectionTraffic = serde_json::from_str(&udp).unwrap();
+        let udp: UdpOneDirectionTraffic = serde_json::from_str(udp).unwrap();
         assert_eq!(udp.start_at_ms, 1000);
         assert_eq!(udp.client.ip(), "127.0.0.1".parse::<IpAddr>().unwrap());
         assert_eq!(udp.client.port(), DEFAULT_PORT);
@@ -231,7 +231,7 @@ mod tests {
     fn test_deserialize_full_addr() {
         let udp =
             r#"{"start_at_ms": 1000, "client": "127.0.0.1:1234", "server": "127.0.0.2:1234" }"#;
-        let udp: UdpOneDirectionTraffic = serde_json::from_str(&udp).unwrap();
+        let udp: UdpOneDirectionTraffic = serde_json::from_str(udp).unwrap();
         assert_eq!(udp.start_at_ms, 1000);
         assert_eq!(udp.client.ip(), "127.0.0.1".parse::<IpAddr>().unwrap());
         assert_eq!(udp.client.port(), 1234);

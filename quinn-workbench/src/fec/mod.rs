@@ -50,11 +50,22 @@ impl FecConfig {
         if self.interleave_depth == 0 {
             return Err("interleave_depth must be at least 1".into());
         }
-        if self.symbol_size == Some(0) {
-            return Err("symbol_size must be at least 1".into());
+        if self.interleave_depth > u32::MAX as usize {
+            return Err("interleave_depth must fit in 32 bits".into());
+        }
+        if let Some(symbol_size) = self.symbol_size {
+            if symbol_size == 0 {
+                return Err("symbol_size must be at least 1".into());
+            }
+            if symbol_size > u32::MAX as usize {
+                return Err("symbol_size must fit in 32 bits".into());
+            }
         }
         if self.k > u16::MAX as usize || self.r > u16::MAX as usize {
             return Err("k and r must fit in 16 bits".into());
+        }
+        if self.k + self.r > u16::MAX as usize + 1 {
+            return Err("k + r must not exceed 65536".into());
         }
         self.codec.build().validate(self.k, self.r)
     }

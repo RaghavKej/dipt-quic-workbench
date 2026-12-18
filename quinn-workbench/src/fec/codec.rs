@@ -27,15 +27,15 @@ impl CodecKind {
 
     pub fn wire_id(self) -> u8 {
         match self {
-            CodecKind::ReedSolomon => 0,
-            CodecKind::Xor => 1,
+            CodecKind::ReedSolomon => 8,
+            CodecKind::Xor => 11,
         }
     }
 
     pub fn from_wire_id(id: u8) -> Option<Self> {
         match id {
-            0 => Some(CodecKind::ReedSolomon),
-            1 => Some(CodecKind::Xor),
+            8 => Some(CodecKind::ReedSolomon),
+            11 => Some(CodecKind::Xor),
             _ => None,
         }
     }
@@ -56,7 +56,7 @@ pub trait FecCodec: Send + Sync {
     fn validate(&self, k: usize, r: usize) -> Result<(), String>;
 
     /// Produces `r` repair symbols from `k` equally sized source symbols
-    fn encode(&self, source: &[&[u8]], r: usize) -> Vec<Vec<u8>>;
+    fn encode(&self, source: &[&[u8]], r: usize) -> Result<Vec<Vec<u8>>, String>;
 
     /// Recovers the `k` source symbols of a block.
     ///
@@ -67,6 +67,17 @@ pub trait FecCodec: Send + Sync {
         r: usize,
         received: &[Option<Vec<u8>>],
     ) -> Result<Vec<Vec<u8>>, DecodeError>;
+}
+
+fn validate_source_lengths(source: &[&[u8]]) -> Result<usize, String> {
+    let Some(first) = source.first() else {
+        return Err("at least one source symbol is required".into());
+    };
+    let len = first.len();
+    if source.iter().any(|s| s.len() != len) {
+        return Err("all source symbols must have equal length".into());
+    }
+    Ok(len)
 }
 
 fn available(received: &[Option<Vec<u8>>]) -> usize {
@@ -111,10 +122,10 @@ impl FecCodec for ReedSolomon {
         Ok(())
     }
 
-    fn encode(&self, source: &[&[u8]], r: usize) -> Vec<Vec<u8>> {
+    fn encode(&self, source: &[&[u8]], r: usize) -> Result<Vec<Vec<u8>>, String> {
         let k = source.len();
-        let len = source.first().map_or(0, |s| s.len());
-        (0..r)
+        let len = validate_source_lengths(source)?;
+        let repair_symbols = (0..r)
             .map(|i| {
                 let mut repair = vec![0u8; len];
                 for (j, s) in source.iter().enumerate() {
@@ -122,7 +133,8 @@ impl FecCodec for ReedSolomon {
                 }
                 repair
             })
-            .collect()
+            .collect();
+        Ok(repair_symbols)
     }
 
     fn decode(
@@ -239,16 +251,16 @@ impl FecCodec for Xor {
         Ok(())
     }
 
-    fn encode(&self, source: &[&[u8]], r: usize) -> Vec<Vec<u8>> {
+    fn encode(&self, source: &[&[u8]], r: usize) -> Result<Vec<Vec<u8>>, String> {
+        let len = validate_source_lengths(source)?;
         if r == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        let len = source.first().map_or(0, |s| s.len());
         let mut parity = vec![0u8; len];
         for s in source {
             gf256::mul_add_slice(&mut parity, s, 1);
         }
-        vec![parity]
+        Ok(vec![parity])
     }
 
     fn decode(
@@ -301,7 +313,7 @@ mod tests {
 
     fn encode_all(codec: &dyn FecCodec, source: &[Vec<u8>], r: usize) -> Vec<Option<Vec<u8>>> {
         let refs: Vec<&[u8]> = source.iter().map(|s| s.as_slice()).collect();
-        let repair = codec.encode(&refs, r);
+        let repair = codec.encode(&refs, r).unwrap();
         source
             .iter()
             .cloned()
@@ -394,5 +406,17 @@ mod tests {
         received[0] = None;
         received[1] = None;
         assert!(Xor.decode(k, r, &received).is_err());
+    }
+
+    #[test]
+    fn rs_rejects_unequal_source_lengths() {
+        let source: [&[u8]; 2] = [b"abcd", b"ef"];
+        assert!(ReedSolomon.encode(&source, 1).is_err());
+    }
+
+    #[test]
+    fn xor_rejects_unequal_source_lengths() {
+        let source: [&[u8]; 2] = [b"abcd", b"ef"];
+        assert!(Xor.encode(&source, 1).is_err());
     }
 }
