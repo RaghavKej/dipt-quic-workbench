@@ -1,6 +1,7 @@
 #![allow(clippy::too_many_arguments)]
 
 mod config;
+mod fec;
 mod quic;
 mod quinn_extensions;
 mod simulation;

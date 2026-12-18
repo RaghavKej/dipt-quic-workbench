@@ -1,3 +1,4 @@
+use crate::fec::FecConfig;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
@@ -12,6 +13,7 @@ pub struct TrafficJson {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TrafficKind {
     QuicRequestResponse(QuicRequestResponseTraffic),
+    QuicFecTransfer(QuicFecTransferTraffic),
     UdpPing(PingTraffic),
     UdpOneDirection(UdpOneDirectionTraffic),
 }
@@ -50,6 +52,31 @@ pub struct QuicRequestResponseTraffic {
     /// Note 2: this option is only valid when `concurrent-streams-per-connection` is set to `1`
     #[serde(default)]
     pub request_interval_ms: u64,
+}
+
+/// A file sent from `server` to `client` over QUIC datagrams protected by forward error
+/// correction, with a reliable-stream fallback for whatever FEC could not repair
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct QuicFecTransferTraffic {
+    /// The time at which traffic should start, in milliseconds (defaults to 0)
+    #[serde(default)]
+    pub start_at_ms: u64,
+    /// The client's (receiver's) socket address
+    #[serde(deserialize_with = "deserialize_socket_addr")]
+    pub client: SocketAddr,
+    /// The server's (sender's) socket address
+    #[serde(deserialize_with = "deserialize_socket_addr")]
+    pub server: SocketAddr,
+    /// The size of the file, in bytes (defaults to 10 MiB)
+    #[serde(default = "default_file_size")]
+    pub file_size_bytes: u64,
+    /// The FEC parameters
+    pub fec: FecConfig,
+}
+
+fn default_file_size() -> u64 {
+    10 * 1024 * 1024
 }
 
 fn default_requests() -> u32 {

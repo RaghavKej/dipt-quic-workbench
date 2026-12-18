@@ -239,6 +239,39 @@ Issues HTTP-like requests over QUIC from a client node to a server node. The fol
 - `response_size_bytes`: the size of each response, in bytes [default: 1024]. The response is synthesized by adding "Lorem ipsum" strings up to the size.
 - `request_interval_ms`: the number of milliseconds to wait between receiving a request's response and sending the next request (useful for checking if the connection gets terminated due to being idle) [default: 0]. When multiple connections are used, this interval is applied per connection (e.g., if two connections are active, two requests will be sent in parallel, then each connection will independently wait for the interval to elapse). If set to something other than `0`, requires that `concurrent_streams_per_connection` is `1`.
 
+#### `quic_fec_transfer`
+
+Transfers a file from a server node (e.g. a spacecraft) to a client node (e.g. a ground station) using **QUIC datagrams protected by forward error correction (FEC)**, with the reliable QUIC stream as a fallback. The file is cut into blocks of `k` source packets; each block gets `r` repair packets; blocks can be interleaved on the wire so that a burst of lost packets is spread across several blocks.
+
+How it works:
+
+1. The client opens a bidirectional stream; the server answers with the transfer parameters.
+2. The server sends all source and repair symbols as unreliable QUIC datagrams (in interleaved order), then marks the end of the transmission on the stream.
+3. The client decodes each block as soon as any `k` of its symbols have arrived (all codecs are systematic, so an undamaged block needs no decoding).
+4. Once the sender is done and datagrams have stopped arriving for `nack_idle_ms`, the client sends one NACK for the blocks that could not be decoded. The server resends exactly the missing source symbols (the minimum, for MDS codes) over the reliable stream.
+5. When every block is decoded and verified against the expected file contents, the client closes the connection. That instant is the completion time, reported in the `FEC_RESULT` line of the output (machine readable `key=value` pairs).
+
+Properties:
+
+- `type` (required): must be set to `quic_fec_transfer`
+- `client` (required): the socket address of the receiver. Must correspond to an address defined in the network graph. If the port is omitted, it will default to `8080`.
+- `server` (required): the socket address of the sender. If the port is omitted, it will default to `8080`.
+- `start_at_ms`: the simulation time (in ms) at which this traffic should start [default: 0].
+- `file_size_bytes`: the size of the file [default: 10485760 (10 MiB)]. Its contents are the same "Lorem ipsum" pattern used by `quic_request_response`.
+- `fec` (required): an object with the following properties:
+  - `k` (required): source packets per block.
+  - `r` (required): repair packets per block. `0` disables FEC (every loss is recovered through the NACK fallback).
+  - `interleave_depth`: number of consecutive blocks whose packets are interleaved [default: 1, no interleaving]. A burst of up to `interleave_depth * r` consecutive lost datagrams can be repaired without retransmission.
+  - `codec`: `reed_solomon` (default; MDS, any `k` of `k + r` symbols recover the block, requires `k + r <= 256`) or `xor` (a single parity symbol, `r` must be `1`).
+  - `symbol_size`: payload bytes per datagram [default: the largest that fits in the connection's maximum datagram size, 1152 bytes with the default 1200 byte MTU].
+  - `nack_idle_ms`: how long the client waits without receiving datagrams, after the end of the transmission, before sending the NACK [default: 100]. Only used by the client.
+
+Notes for realistic experiments:
+
+- Datagrams can overtake the stream header, because Quinn gives datagrams priority when filling packets. The client keeps reading datagrams meanwhile, but Quinn's receive buffer is bounded and drops the oldest datagrams when full. Raise `datagram_receive_buffer_bytes` in the nodes' `quic` config (see [test-data/earth-moon-fec](test-data/earth-moon-fec)) to avoid mistaking buffer overflows for packet loss.
+- Without congestion control or a rate limit, Quinn hands the whole file to the node's egress buffer at once. To model a radio-limited sender, and for a `clear_buffer` outage event to wipe only what was sent during the outage, set `maximum_outgoing_bytes_per_second` slightly below the link's rate.
+- Random loss is configured per node with `packet_loss_ratio`. Changing the loss ratio through network events is not supported by the workbench, so model a blackout with a link `down` event, a `clear_buffer` node event just before the link comes `up` again (otherwise packets are only delayed, not lost).
+
 ## Command line arguments
 
 The tool is self-documenting, so running it with `--help` will show up-to-date information about

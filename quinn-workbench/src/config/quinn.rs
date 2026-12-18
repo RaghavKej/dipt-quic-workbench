@@ -82,6 +82,16 @@ pub struct QuinnJsonConfig {
     ///
     /// Defaults to `None` (no keep-alive packets are sent at all)
     pub keep_alive_interval_ms: Option<u64>,
+    /// Maximum number of bytes of received QUIC datagrams that are buffered until the application
+    /// reads them. When the buffer is full the oldest datagrams are silently dropped, which
+    /// would look like extra packet loss in FEC experiments.
+    ///
+    /// Defaults to Quinn's default (about 1.25 MiB)
+    pub datagram_receive_buffer_bytes: Option<usize>,
+    /// Maximum number of bytes of outgoing QUIC datagrams buffered inside Quinn
+    ///
+    /// Defaults to Quinn's default (1 MiB)
+    pub datagram_send_buffer_bytes: Option<usize>,
 }
 
 #[derive(Deserialize, Clone, Default)]

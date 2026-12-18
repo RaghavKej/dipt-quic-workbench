@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub mod client;
+pub mod fec_transfer;
 pub mod server;
 
 fn endpoint_config(rng_seed: [u8; 32]) -> EndpointConfig {
@@ -37,6 +38,14 @@ fn transport_config(
     }
 
     config.max_outgoing_bytes_per_second(quinn_config.maximum_outgoing_bytes_per_second);
+
+    if let Some(bytes) = quinn_config.datagram_receive_buffer_bytes {
+        config.datagram_receive_buffer_size(Some(bytes));
+    }
+
+    if let Some(bytes) = quinn_config.datagram_send_buffer_bytes {
+        config.datagram_send_buffer_size(bytes);
+    }
 
     if let Some(timeout) = quinn_config.maximum_idle_timeout_ms {
         config.max_idle_timeout(Some(Duration::from_millis(timeout).try_into().unwrap()));

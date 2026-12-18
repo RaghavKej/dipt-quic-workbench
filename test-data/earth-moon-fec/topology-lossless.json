@@ -1,0 +1,78 @@
+{
+  "type": "NetworkGraph",
+  "nodes": [
+    {
+      "id": "Spacecraft",
+      "buffer_size_bytes": 1000000000,
+      "interfaces": [
+        {
+          "addresses": [
+            {
+              "address": "192.168.40.1/24"
+            }
+          ],
+          "routes": []
+        }
+      ],
+      "quic": {
+        "initial_rtt_ms": 3000,
+        "maximum_idle_timeout_ms": 600000,
+        "packet_threshold": 4294967295,
+        "mtu_discovery": false,
+        "maximize_send_and_receive_windows": true,
+        "congestion_controller": "no_cc",
+        "datagram_receive_buffer_bytes": 67108864,
+        "datagram_send_buffer_bytes": 4194304,
+        "ack_frequency_config": {
+          "max_ack_delay_ms": 10000,
+          "ack_eliciting_threshold": 10
+        },
+        "maximum_outgoing_bytes_per_second": 1200000
+      }
+    },
+    {
+      "id": "Ground",
+      "buffer_size_bytes": 1000000000,
+      "interfaces": [
+        {
+          "addresses": [
+            {
+              "address": "192.168.40.2/24"
+            }
+          ],
+          "routes": []
+        }
+      ],
+      "quic": {
+        "initial_rtt_ms": 3000,
+        "maximum_idle_timeout_ms": 600000,
+        "packet_threshold": 4294967295,
+        "mtu_discovery": false,
+        "maximize_send_and_receive_windows": true,
+        "congestion_controller": "no_cc",
+        "datagram_receive_buffer_bytes": 67108864,
+        "datagram_send_buffer_bytes": 4194304,
+        "ack_frequency_config": {
+          "max_ack_delay_ms": 10000,
+          "ack_eliciting_threshold": 10
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "Spacecraft->Ground",
+      "source": "192.168.40.1",
+      "target": "192.168.40.2",
+      "delay_ms": 1300,
+      "bandwidth_bps": 10000000
+    },
+    {
+      "id": "Ground->Spacecraft",
+      "source": "192.168.40.2",
+      "target": "192.168.40.1",
+      "delay_ms": 1300,
+      "bandwidth_bps": 10000000
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "type": "NetworkEvents",
+  "events": [
+    {
+      "relative_time_ms": 4000,
+      "link": {
+        "id": "Spacecraft->Ground",
+        "status": "down"
+      }
+    },
+    {
+      "relative_time_ms": 5999,
+      "node": {
+        "id": "Spacecraft",
+        "clear_buffer": true
+      }
+    },
+    {
+      "relative_time_ms": 6000,
+      "link": {
+        "id": "Spacecraft->Ground",
+        "status": "up"
+      }
+    }
+  ]
+}

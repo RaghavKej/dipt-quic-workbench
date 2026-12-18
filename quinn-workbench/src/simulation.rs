@@ -53,6 +53,19 @@ pub async fn run_and_report_stats(cli_options: &SimulateOpt) -> anyhow::Result<(
                     .or_default()
                     .push(t.server.ip());
             }
+            TrafficKind::QuicFecTransfer(t) => {
+                t.fec
+                    .validate()
+                    .map_err(|e| anyhow!("invalid `fec` configuration: {e}"))?;
+                node_ips_by_role
+                    .entry("quic client")
+                    .or_default()
+                    .push(t.client.ip());
+                node_ips_by_role
+                    .entry("quic server")
+                    .or_default()
+                    .push(t.server.ip());
+            }
             TrafficKind::UdpPing(t) => {
                 node_ips_by_role
                     .entry("ping client")
@@ -81,6 +94,7 @@ pub async fn run_and_report_stats(cli_options: &SimulateOpt) -> anyhow::Result<(
     ))?;
     let (main_traffic_name, force_verbose_stats) = match first_traffic {
         TrafficKind::QuicRequestResponse(_) => ("Requests", false),
+        TrafficKind::QuicFecTransfer(_) => ("FEC transfer", false),
         TrafficKind::UdpPing(_) => ("Ping", true),
         TrafficKind::UdpOneDirection(_) => ("UDP", true),
     };
@@ -352,6 +366,27 @@ impl Simulation {
                         handled_connections_tx.clone(),
                     );
                 }
+                TrafficKind::QuicFecTransfer(t) => {
+                    let server_node = network.node(t.server.ip())?;
+                    let server_socket = network
+                        .udp_socket_for_node(server_node.clone(), t.server.port())
+                        .unwrap();
+                    let server = quic::server::server_endpoint(
+                        start,
+                        server_node.keylog().clone(),
+                        cert.clone(),
+                        key.clone_key().into(),
+                        server_socket,
+                        &quic_configs[server_node.id().as_ref()],
+                        &mut quinn_rng,
+                    )?;
+                    quic::fec_transfer::server_listen(
+                        server,
+                        t.file_size_bytes,
+                        t.fec.clone(),
+                        handled_connections_tx.clone(),
+                    );
+                }
                 TrafficKind::UdpPing(t) => {
                     let server_node = network.node(t.server.ip())?;
                     let server_socket = network
@@ -399,6 +434,28 @@ impl Simulation {
                     )?;
 
                     let task = async_rt::spawn(quic::client::run_traffic_pattern(
+                        t.clone(),
+                        start,
+                        client,
+                        log_writer,
+                    ));
+                    quic_client_tasks.push(task);
+                }
+                TrafficKind::QuicFecTransfer(t) => {
+                    let client_node = network.node(t.client.ip())?;
+                    let client_socket = network
+                        .udp_socket_for_node(client_node.clone(), t.client.port())
+                        .unwrap();
+                    let client = quic::client::client_endpoint(
+                        start,
+                        client_node.keylog().clone(),
+                        cert.clone(),
+                        client_socket,
+                        &quic_configs[client_node.id().as_ref()],
+                        &mut quinn_rng,
+                    )?;
+
+                    let task = async_rt::spawn(quic::fec_transfer::run_traffic_pattern(
                         t.clone(),
                         start,
                         client,
@@ -468,6 +525,12 @@ fn socket_pairs_from_traffic(traffic: &[TrafficKind]) -> Vec<(IpAddr, IpAddr)> {
     for kind in traffic {
         match kind {
             TrafficKind::QuicRequestResponse(t) => {
+                // Order to prevent duplicates in `pairs`
+                let fst = cmp::min(t.client.ip(), t.server.ip());
+                let snd = cmp::max(t.client.ip(), t.server.ip());
+                pairs.insert((fst, snd));
+            }
+            TrafficKind::QuicFecTransfer(t) => {
                 // Order to prevent duplicates in `pairs`
                 let fst = cmp::min(t.client.ip(), t.server.ip());
                 let snd = cmp::max(t.client.ip(), t.server.ip());
