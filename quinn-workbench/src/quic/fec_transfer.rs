@@ -338,6 +338,10 @@ struct Receiver {
     done: Vec<bool>,
     remaining: u32,
     stats: TransferStats,
+    /// First block that is not yet usable, because it or an earlier block is incomplete
+    next_in_order: u32,
+    /// Sum over usable source symbols of the time (in seconds) at which they became usable
+    delivery_time_sum: f64,
 }
 
 impl Receiver {
@@ -350,7 +354,26 @@ impl Receiver {
             done: vec![false; blocks as usize],
             remaining: blocks,
             stats: TransferStats::default(),
+            next_in_order: 0,
+            delivery_time_sum: 0.0,
         }
+    }
+
+    /// Marks every block that is complete, and has no incomplete block before it, as usable at
+    /// `now_s`
+    fn deliver_in_order(&mut self, now_s: f64) {
+        while self.next_in_order < self.layout.block_count()
+            && self.done[self.next_in_order as usize]
+        {
+            self.delivery_time_sum += self.layout.block_k(self.next_in_order) as f64 * now_s;
+            self.next_in_order += 1;
+        }
+    }
+
+    /// Mean time at which the file's source symbols became usable in order. Only meaningful once
+    /// the transfer is complete.
+    fn mean_delivery_time_s(&self) -> f64 {
+        self.delivery_time_sum / self.layout.total_source_symbols().max(1) as f64
     }
 
     fn on_datagram(&mut self, data: &[u8]) -> anyhow::Result<()> {
@@ -648,6 +671,10 @@ pub async fn run_traffic_pattern(
                 nack_sent = true;
             }
         }
+
+        if let Some(receiver) = receiver.as_mut() {
+            receiver.deliver_in_order((simulation_start.elapsed() - connect_time).as_secs_f64());
+        }
     }
 
     let completed_at = simulation_start.elapsed();
@@ -677,9 +704,10 @@ pub async fn run_traffic_pattern(
     ));
     // Machine readable summary, for scripts driving the optimisation
     log(format!(
-        "FEC_RESULT completion_time_s={:.3} transfer_time_s={:.3} blocks={} fec_blocks={} retransmitted_blocks={} symbols_requested={} datagrams_received={}",
+        "FEC_RESULT completion_time_s={:.3} transfer_time_s={:.3} mean_delivery_time_s={:.3} blocks={} fec_blocks={} retransmitted_blocks={} symbols_requested={} datagrams_received={}",
         completed_at.as_secs_f64(),
         (completed_at - connect_time).as_secs_f64(),
+        receiver.mean_delivery_time_s(),
         layout.block_count(),
         stats.blocks_recovered_by_fec,
         stats.blocks_needing_retransmission,
@@ -862,6 +890,24 @@ mod tests {
         rx.on_datagram(&bad).unwrap();
         assert_eq!(rx.stats.duplicate_symbols, 1);
         assert_eq!(rx.stats.malformed_symbols, 2);
+    }
+
+    #[test]
+    fn blocks_are_usable_only_after_all_earlier_blocks() {
+        let l = layout(64 * 4 * 3, 4, 0); // 3 blocks
+        let mut rx = Receiver::new(l, CodecKind::ReedSolomon.build());
+        let all = datagrams(&l, CodecKind::ReedSolomon, 1);
+        // Block 0 arrives at 1 s, block 2 at 2 s and block 1 at 5 s, which also releases block 2
+        for (block, now_s) in [(0, 1.0), (2, 2.0), (1, 5.0)] {
+            for (b, _, d) in &all {
+                if *b == block {
+                    rx.on_datagram(d).unwrap();
+                }
+            }
+            rx.deliver_in_order(now_s);
+        }
+        assert_eq!(rx.remaining, 0);
+        assert_eq!(rx.mean_delivery_time_s(), (1.0 + 5.0 + 5.0) / 3.0);
     }
 
     #[test]
